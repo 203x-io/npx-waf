@@ -22,7 +22,7 @@ No sidecar required. No managed proxy between your users and your app. No contro
 ## Quick reference
 
 - **Where to get help:** see the Support section at the bottom
-- **Built on:** nginx 1.31.8 (mainline) — full nginx core feature set available
+- **Built on:** nginx 1.31.10 (mainline) — full nginx core feature set available
 - **Supported architectures:** `linux/amd64`, `linux/arm64` — single multi-arch manifest list, Docker pulls the right one for your host
 - **Tag strategy:** `latest` always points to the newest stable release; semver tags (`MAJOR.MINOR.PATCH`, `MAJOR.MINOR`, `MAJOR`) pin to specific versions. Current tag list: <https://github.com/203x-io/npx-waf/pkgs/container/npx-waf>
 - **Source license:** BUSL-1.1 → Apache-2.0 on the Change Date (January 1, 2030)
@@ -416,6 +416,39 @@ waf_blacklist_ip 45.33.32.0/24;
 
 Observed behavior: with `waf_blacklist_ip 198.51.100.0/24` in place, a request carrying `X-Forwarded-For: 198.51.100.42` gets HTTP 403 and `X-WAF-Action: BLOCK`. The same payload from an IP outside the range returns HTTP 200.
 
+### Per-header inspection policy (proxy chains / audit / skip)
+
+```nginx
+# Recommended for IP-chain headers: valid comma-separated IPv4/IPv6
+# values (e.g. `::1,37.215.38.138` from a client behind a local proxy)
+# fast-skip signature scanning with 0 score and no ban, recording
+# loopback or private hops in $waf_audit_headers / $waf_audit_rules.
+# Any non-IP token (SQLi, XSS, URL scheme, shell metachars) fails
+# closed into normal enforced inspection.
+waf_inspect_header X-Forwarded-For valid-ip;
+
+# Audit-only mode for noisy custom headers: runs in an isolated
+# post-scan pass (0 score, no ban, isolated from enforced rule matching;
+# capped at 4 instances/header and 16 total/request) and populates
+# $waf_audit_*.
+# waf_inspect_header X-Partner-Trace audit;
+
+# Complete bypass for trusted/internal high-entropy headers (no
+# inspection and no audit trail):
+# waf_inspect_header X-Internal-Blob skip;
+
+# Rules inherit and merge across http -> server -> location by header
+# name; use `enforce` in a sensitive child location to restore full
+# enforcement for one header without dropping parent rules:
+# location /admin {
+#     waf_inspect_header X-Partner-Trace enforce;
+# }
+```
+
+> **Security notes:**
+> - `valid-ip` skips signature rules — including bare-IP cloud-metadata signatures (`169.254.169.254`, `192.0.0.192`, recorded as `IP_PRIVATE` instead). Use `valid-ip` only on client-IP proxy-chain headers (`X-Forwarded-For`, `X-Real-IP`), never on headers your backend treats as outbound fetch targets.
+> - `skip` disables WAF header inspection and audit logging for that header (body framing headers — `Content-Type`, `Content-Encoding`, `grpc-encoding` — still govern body parsing and body-encoding gating when `waf_inspect_body on;`). Never use `skip` on untrusted client headers whose values reach SQL, shell, HTML, or template sinks.
+
 ### Honeypot URIs — catch reconnaissance scanners
 
 ```nginx
@@ -611,6 +644,7 @@ waf_inspect_duration_us                             histogram
 waf_blocklist_hits_total                            counter
 waf_rep_penalty_applied_total                       counter
 waf_rep_slots_claimed_total                         counter
+waf_audit_hits_total                                counter
 ```
 
 ### Structured access log
