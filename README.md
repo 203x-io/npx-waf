@@ -269,8 +269,12 @@ http {
     log_format waf_jsonl escape=json
         '{"ts":"$time_iso8601","ip":"$remote_addr","method":"$request_method",'
          '"uri":"$request_uri","status":$status,'
-         '"waf_action":"$waf_action","waf_category":"$waf_category",'
-         '"waf_severity":"$waf_severity","waf_reason":"$waf_reason"}';
+         '"waf_action":"$waf_action","waf_block_source":"$waf_block_source",'
+         '"waf_block_origin":"$waf_block_origin","waf_rep_event":"$waf_rep_event",'
+         '"waf_score":"$waf_score","waf_category":"$waf_category",'
+         '"waf_severity":"$waf_severity","waf_reason":"$waf_reason",'
+         '"waf_match_ids":"$waf_match_ids","waf_match_loc":"$waf_match_loc",'
+         '"waf_match_snippet":"$waf_match_snippet"}';
 
     server {
         listen 8080 default_server;
@@ -652,13 +656,25 @@ waf_audit_hits_total                                counter
 Every request emits one JSON line on stdout — pipe directly into your SIEM without log parsers:
 
 ```json
-{"ts":"2026-05-12T00:47:08+00:00","ip":"203.0.113.7","method":"GET",
- "uri":"/?q=...payload-redacted...","status":403,
- "waf_action":"BLOCK","waf_score":"8","waf_category":"XSS",
- "waf_severity":"CRITICAL","waf_reason":"xss-block"}
+{"ts":"2026-12-11T00:47:08+00:00","ip":"203.0.113.7","method":"GET",
+ "uri":"/?q=%3Cscript%3Ealert(1)%3C/script%3E","status":403,
+ "waf_action":"BLOCK","waf_block_source":"scan","waf_block_origin":"",
+ "waf_rep_event":"scan:+1.00:XSS:4294967295:query:q",
+ "waf_score":"8","waf_category":"XSS","waf_severity":"CRITICAL",
+ "waf_reason":"xss-block","waf_match_ids":"4294967295",
+ "waf_match_loc":"query:q","waf_match_snippet":"<script>alert(1)</script>"}
 ```
 
-`waf_action` and `waf_category` are first-class JSON fields — SIEM rules filter on them directly.
+When a follow-up clean request from the same IP hits the dynamic blocklist, `waf_block_origin` carries the persisted trigger from shared memory (`scan:XSS:4294967295:query:q[<script>alert(1)</script>]`, `subthreshold:...`, `status:404:uri:path[/wp-login.php]`, or `honeypot:uri:path[/.env]`):
+
+| Field | Description |
+|---|---|
+| `waf_match_loc` | Exact request field location(s) parallel to `waf_rules` / `waf_match_ids` (`uri:path`, `uri:raw`, `query:<name>`, `header:<name>`, `cookie:<name>`, `header:authorization:basic`, `body.json:<key>`, `body.json.key:<key>`, `body.form:<name>`, `body.multipart.header`/`filename`/`name`, `body.multipart:<name>`, `body:raw`, optional `b64:` prefix) |
+| `waf_match_snippet` | Sanitized single-line raw excerpt(s) around each match (` \| `-joined, capped at 256 B) |
+| `waf_block_origin` | Persisted shmem trigger explaining **why** an IP is on the dynamic blocklist, hit a honeypot, or accumulated reputation EWMA |
+| `waf_rep_event` | Reputation EWMA update recorded by **this** request (`scan:+1.00:...`, `challenge:+0.50:...`, `chal_esc:+1.00:...`, `subthreshold:+<w>:...`, or `status:<code>:+<w>`) |
+
+`waf_action`, `waf_category`, `waf_match_loc`, and `waf_block_origin` are first-class JSON fields — SIEM rules filter on them directly.
 
 ---
 
