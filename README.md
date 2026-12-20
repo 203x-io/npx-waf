@@ -22,7 +22,7 @@ No sidecar required. No managed proxy between your users and your app. No contro
 ## Quick reference
 
 - **Where to get help:** see the Support section at the bottom
-- **Built on:** nginx 1.31.10 (mainline) — full nginx core feature set available
+- **Built on:** nginx 1.31.11 (mainline) — full nginx core feature set available
 - **Supported architectures:** `linux/amd64`, `linux/arm64` — single multi-arch manifest list, Docker pulls the right one for your host
 - **Tag strategy:** `latest` always points to the newest stable release; semver tags (`MAJOR.MINOR.PATCH`, `MAJOR.MINOR`, `MAJOR`) pin to specific versions. Current tag list: <https://github.com/203x-io/npx-waf/pkgs/container/npx-waf>
 - **Source license:** BUSL-1.1 → Apache-2.0 on the Change Date (January 1, 2030)
